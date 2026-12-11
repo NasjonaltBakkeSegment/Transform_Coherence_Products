@@ -1,6 +1,7 @@
 from typing import Dict, Any
 import json
 import re
+import numpy as np
 import xarray as xr
 import rasterio
 import uuid
@@ -133,22 +134,28 @@ def extract_acquisition_products_from_tif(tif_path: str) -> Dict[str, str]:
 
     return acquisition_attrs
 
+
 def load_raster_as_dataarray(
     var_name: str,
     path: str,
     var_attrs_from_yaml: Dict[str, Any],
+    time_value: float,
 ) -> xr.DataArray:
     """
-    Load a single GeoTIFF as an xarray.DataArray.
+    Load a single GeoTIFF as an xarray.DataArray with a time dimension.
     """
     with rasterio.open(path) as src:
         data = src.read(1)
         x, y = compute_coordinates(src)
 
+        expanded_data = np.expand_dims(data, axis=0)
+        coords = {"time": np.array([time_value], dtype=np.float64), "x": x, "y": y}
+        dims = ("time", "y", "x")
+
         da = xr.DataArray(
-            data,
-            dims=("y", "x"),
-            coords={"x": x, "y": y},
+            expanded_data,
+            dims=dims,
+            coords=coords,
             name=var_name,
         )
 
@@ -210,7 +217,27 @@ def discover_tif_files(base_dir: str) -> Dict[str, str]:
     return input_files
 
 
-def build_dataset(base_dir: str) -> xr.Dataset:
+def apply_compression(ds: xr.Dataset, compression_level: int = 2) -> xr.Dataset:
+    """Apply zlib compression to the chunked variables used for NetCDF output."""
+    for name in [
+        "VV_coherence",
+        "VV_gamma_nought",
+        "VH_gamma_nought",
+        "VV_sigma_nought",
+        "VH_sigma_nought",
+        "lat",
+        "lon",
+        "time_bnds",
+    ]:
+        if name in ds:
+            ds[name].encoding.update({
+                "zlib": True,
+                "complevel": compression_level,
+            })
+    return ds
+
+
+def build_dataset(base_dir: str, compression_level: int = 2) -> xr.Dataset:
     """
     Build the xarray.Dataset from GeoTIFFs in `base_dir`.
     Automatically discovers the required files:
@@ -228,33 +255,52 @@ def build_dataset(base_dir: str) -> xr.Dataset:
     variable_attrs_all = load_yaml(var_attr_yaml_path)
     global_attrs = load_yaml(global_attr_yaml_path)
 
-    data_vars: Dict[str, xr.DataArray] = {}
-
-    for var_name, tif_path in input_files.items():
-        var_attrs = variable_attrs_all.get(var_name, {})
-        da = load_raster_as_dataarray(var_name, tif_path, var_attrs)
-        data_vars[var_name] = da
-
-    ds = xr.Dataset(data_vars)
+    ref_tif = input_files["VV_coherence"]
 
     # If title is not already set in YAML, derive it from one of the TIFFs
     if "title" not in global_attrs:
-        ref_tif = input_files["VV_coherence"]
         derived_title = derive_title_from_tif(ref_tif)
         if not derived_title:
             raise ValueError("No title in global_attributes.yaml and could not derive title from TIFF.")
         global_attrs["title"] = derived_title
 
-    global_attrs.update(extract_acquisition_products_from_tif(input_files["VV_coherence"]))
+    global_attrs.update(extract_acquisition_products_from_tif(ref_tif))
+    time_coverage_start = global_attrs["time_coverage_start"]
+    time_coverage_end = global_attrs["time_coverage_end"]
+    epoch = dt.datetime(1981, 1, 1)
+    first_time = dt.datetime.strptime(time_coverage_start, "%Y-%m-%dT%H:%M:%SZ")
+    last_time = dt.datetime.strptime(time_coverage_end, "%Y-%m-%dT%H:%M:%SZ")
+    time_value = (first_time - epoch).total_seconds()
+    time_bounds_value = np.array([[ (first_time - epoch).total_seconds(), (last_time - epoch).total_seconds() ]], dtype=np.float64)
 
+    data_vars: Dict[str, xr.DataArray] = {}
 
-    # Apply x/y attributes from config, if present
+    for var_name, tif_path in input_files.items():
+        var_attrs = variable_attrs_all.get(var_name, {})
+        da = load_raster_as_dataarray(var_name, tif_path, var_attrs, time_value=time_value)
+        data_vars[var_name] = da
+
+    ds = xr.Dataset(data_vars)
+    ds["time_bnds"] = xr.DataArray(
+        time_bounds_value,
+        dims=("time", "nv"),
+        attrs={
+            "long_name": "time bounds",
+            "units": "seconds since 1981-01-01 00:00:00",
+        },
+    )
+
+    # Apply x/y/time attributes from config, if present
     x_attrs = variable_attrs_all.get("x", {})
     y_attrs = variable_attrs_all.get("y", {})
+    time_attrs = variable_attrs_all.get("time", {})
     if "x" in ds.coords:
         ds.coords["x"].attrs.update(x_attrs)
     if "y" in ds.coords:
         ds.coords["y"].attrs.update(y_attrs)
+    if "time" in ds.coords:
+        ds.coords["time"].attrs.update(time_attrs)
+        ds.coords["time"].attrs["bounds"] = "time_bnds"
 
     # CRS / grid_mapping
     first_path = next(iter(input_files.values()))
@@ -268,12 +314,12 @@ def build_dataset(base_dir: str) -> xr.Dataset:
         crs_attrs = build_cf_crs_attrs_from_rasterio(src)
 
     ds["lon"] = xr.DataArray(
-        lon2d,
+        lon2d.astype(np.float32),
         dims=("y", "x"),
         attrs=variable_attrs_all.get("lon", {}),
     )
     ds["lat"] = xr.DataArray(
-        lat2d,
+        lat2d.astype(np.float32),
         dims=("y", "x"),
         attrs=variable_attrs_all.get("lat", {}),
     )
@@ -282,6 +328,16 @@ def build_dataset(base_dir: str) -> xr.Dataset:
         ds["crs"] = xr.DataArray(0, attrs=crs_attrs)
         for v in ds.data_vars:
             ds[v].attrs["grid_mapping"] = "crs"
+
+    ds["VV_coherence"] = ds["VV_coherence"].chunk({"time": 1, "y": 2500, "x": 2500})
+    ds["VV_gamma_nought"] = ds["VV_gamma_nought"].chunk({"time": 1, "y": 2500, "x": 2500})
+    ds["VH_gamma_nought"] = ds["VH_gamma_nought"].chunk({"time": 1, "y": 2500, "x": 2500})
+    ds["VV_sigma_nought"] = ds["VV_sigma_nought"].chunk({"time": 1, "y": 2500, "x": 2500})
+    ds["VH_sigma_nought"] = ds["VH_sigma_nought"].chunk({"time": 1, "y": 2500, "x": 2500})
+    ds["lat"] = ds["lat"].chunk({"y": 2500, "x": 2500})
+    ds["lon"] = ds["lon"].chunk({"y": 2500, "x": 2500})
+
+    ds = apply_compression(ds, compression_level=compression_level)
 
     global_attrs = update_global_attributes(global_attrs, ds["lat"], ds["lon"])
     ds.attrs.update(global_attrs)

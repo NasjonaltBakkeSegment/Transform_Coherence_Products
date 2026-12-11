@@ -5,3 +5,4 @@ pyproj
 netCDF4
 PyYAML
 scipy
+dask

@@ -23,13 +23,19 @@ def main(argv=None):
         default=None,
         help="Output NetCDF file path. If not given, a name is derived from the dataset title.",
     )
+    parser.add_argument(
+        "--compression-level",
+        type=int,
+        default=2,
+        help="Compression level to use for NetCDF variables written with zlib; default is 2.",
+    )
 
     args = parser.parse_args(argv)
 
     # Normalize base dir because downstream path-building expects a trailing separator.
     base_dir = args.base_dir if args.base_dir.endswith('/') else f"{args.base_dir}/"
 
-    ds = build_dataset(base_dir=base_dir)
+    ds = build_dataset(base_dir=base_dir, compression_level=args.compression_level)
 
     title = ds.attrs.get("title")
     if title is None:

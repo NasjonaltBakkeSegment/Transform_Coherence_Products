@@ -40,6 +40,12 @@ y:
   units: "m"
   coverage_content_type: "coordinate"
 
+time:
+  standard_name: time
+  long_name: time
+  coverage_content_type: coordinate
+  units: "seconds since 1981-01-01T00:00:00Z"
+
 lat:
   standard_name: latitude
   long_name: latitude
