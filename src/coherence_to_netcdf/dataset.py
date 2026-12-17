@@ -6,10 +6,14 @@ import xarray as xr
 import rasterio
 import uuid
 import datetime as dt
+import logging
 from pathlib import Path
+import time
 from src.coherence_to_netcdf.io import load_yaml
 from src.coherence_to_netcdf.coords import compute_coordinates, compute_latlon_2d
 from src.coherence_to_netcdf.crs import build_cf_crs_attrs_from_rasterio, make_utm_to_latlon_transformer
+
+logger = logging.getLogger(__name__)
 
 def derive_title_from_tif(tif_path: str) -> str:
     """
@@ -102,10 +106,12 @@ def _extract_timestamps_from_product_identifier(identifier: str) -> tuple[str, s
 
 def extract_acquisition_products_from_tif(tif_path: str) -> Dict[str, str]:
     """Extract earlier/later acquisition product names from TIFFTAG_IMAGEDESCRIPTION."""
+    logger.debug("Reading acquisition metadata from GeoTIFF %s", tif_path)
     with rasterio.open(tif_path) as src:
         image_description = src.tags().get("TIFFTAG_IMAGEDESCRIPTION")
 
     if not image_description:
+        logger.warning("No TIFFTAG_IMAGEDESCRIPTION found in %s", tif_path)
         return {}
 
     metadata = json.loads(image_description)
@@ -144,6 +150,8 @@ def load_raster_as_dataarray(
     """
     Load a single GeoTIFF as an xarray.DataArray with a time dimension.
     """
+    read_started = time.perf_counter()
+    logger.info("Reading variable %s from GeoTIFF %s", var_name, path)
     with rasterio.open(path) as src:
         data = src.read(1)
         x, y = compute_coordinates(src)
@@ -161,6 +169,14 @@ def load_raster_as_dataarray(
 
         da.attrs.update(var_attrs_from_yaml or {})
 
+    logger.info(
+        "GeoTIFF read complete: variable=%s path=%s shape=%s dtype=%s duration_seconds=%.3f",
+        var_name,
+        path,
+        data.shape,
+        data.dtype,
+        time.perf_counter() - read_started,
+    )
     return da
 
 
@@ -179,6 +195,7 @@ def discover_tif_files(base_dir: str) -> Dict[str, str]:
     Raises ValueError if required files are missing.
     """
     base_path = Path(base_dir)
+    logger.info("Discovering required GeoTIFF inputs in %s", base_path)
     if not base_path.exists():
         raise ValueError(f"Base directory does not exist: {base_dir}")
     
@@ -196,6 +213,7 @@ def discover_tif_files(base_dir: str) -> Dict[str, str]:
     
     if not tif_files:
         raise ValueError(f"No TIF files found in {base_dir}")
+    logger.debug("Found %d TIFF file(s): %s", len(tif_files), [f.name for f in tif_files])
     
     # Map each product type to its corresponding file
     for product_type in required_products:
@@ -214,6 +232,9 @@ def discover_tif_files(base_dir: str) -> Dict[str, str]:
         
         input_files[product_type] = str(matching[0])
     
+    logger.info("Discovered %d required GeoTIFF inputs", len(input_files))
+    for product_type, tif_path in input_files.items():
+        logger.debug("Input mapping: %s=%s", product_type, tif_path)
     return input_files
 
 
@@ -247,11 +268,13 @@ def build_dataset(base_dir: str, compression_level: int = 2) -> xr.Dataset:
     - *VV_sigma_nought.tif
     - *VH_sigma_nought.tif
     """
+    dataset_started = time.perf_counter()
     input_files = discover_tif_files(base_dir)
 
     var_attr_yaml_path = "config/variable_attributes.yaml"
     global_attr_yaml_path = "config/global_attributes.yaml"
 
+    logger.info("Loading variable and global metadata configuration")
     variable_attrs_all = load_yaml(var_attr_yaml_path)
     global_attrs = load_yaml(global_attr_yaml_path)
 
@@ -264,7 +287,12 @@ def build_dataset(base_dir: str, compression_level: int = 2) -> xr.Dataset:
             raise ValueError("No title in global_attributes.yaml and could not derive title from TIFF.")
         global_attrs["title"] = derived_title
 
+    metadata_started = time.perf_counter()
     global_attrs.update(extract_acquisition_products_from_tif(ref_tif))
+    logger.debug(
+        "Acquisition metadata read complete: duration_seconds=%.3f",
+        time.perf_counter() - metadata_started,
+    )
     time_coverage_start = global_attrs["time_coverage_start"]
     time_coverage_end = global_attrs["time_coverage_end"]
     epoch = dt.datetime(1981, 1, 1)
@@ -304,6 +332,8 @@ def build_dataset(base_dir: str, compression_level: int = 2) -> xr.Dataset:
 
     # CRS / grid_mapping
     first_path = next(iter(input_files.values()))
+    logger.info("Computing 2D latitude/longitude coordinates from raster CRS")
+    coordinates_started = time.perf_counter()
     with rasterio.open(first_path) as src:
         x = ds.coords["x"].values
         y = ds.coords["y"].values
@@ -312,6 +342,11 @@ def build_dataset(base_dir: str, compression_level: int = 2) -> xr.Dataset:
         transformer = make_utm_to_latlon_transformer(src)
         lon2d, lat2d = compute_latlon_2d(x, y, transformer)
         crs_attrs = build_cf_crs_attrs_from_rasterio(src)
+    logger.info(
+        "Latitude/longitude coordinates computed: shape=%s duration_seconds=%.3f",
+        lon2d.shape,
+        time.perf_counter() - coordinates_started,
+    )
 
     ds["lon"] = xr.DataArray(
         lon2d.astype(np.float32),
@@ -337,9 +372,16 @@ def build_dataset(base_dir: str, compression_level: int = 2) -> xr.Dataset:
     ds["lat"] = ds["lat"].chunk({"y": 2500, "x": 2500})
     ds["lon"] = ds["lon"].chunk({"y": 2500, "x": 2500})
 
+    logger.debug("Applying chunking and compression level %d", compression_level)
     ds = apply_compression(ds, compression_level=compression_level)
 
     global_attrs = update_global_attributes(global_attrs, ds["lat"], ds["lon"])
     ds.attrs.update(global_attrs)
 
+    logger.info(
+        "Dataset construction complete: dimensions=%s variables=%d duration_seconds=%.3f",
+        dict(ds.sizes),
+        len(ds.data_vars),
+        time.perf_counter() - dataset_started,
+    )
     return ds

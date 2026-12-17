@@ -1,6 +1,7 @@
 coherence_products/*
 coherence_clean*
 test_execute.sh
+transform_and_index.sh
 *__pycache__*
 *.tif
 *.tiff

@@ -31,8 +31,9 @@ Exit codes:
 """
 
 import argparse
+import logging
 import sys
-import os
+import time
 from pathlib import Path
 
 # Add repo root to path
@@ -41,6 +42,9 @@ sys.path.insert(0, str(repo_root))
 
 from scripts.build_netcdf import main as build_netcdf_main
 from scripts.create_mmd import run_create_mmd, update_config
+from src.coherence_to_netcdf.logging_utils import configure_logging
+
+logger = logging.getLogger(__name__)
 
 
 def parse_args(argv=None):
@@ -78,6 +82,13 @@ Examples:
         default=None,
         help='MMD output path. Defaults to mmd_output/<derived_name>.xml',
     )
+
+    parser.add_argument(
+        '--compression-level',
+        type=int,
+        default=7,
+        help='NetCDF compression level (default: 7).',
+    )
     
     parser.add_argument(
         '--create-mmd',
@@ -94,7 +105,14 @@ Examples:
     parser.add_argument(
         '--verbose',
         action='store_true',
-        help='Enable verbose output.',
+        help='Enable debug-level logging.',
+    )
+
+    parser.add_argument(
+        '--log-level',
+        choices=('DEBUG', 'INFO', 'WARNING', 'ERROR', 'CRITICAL'),
+        default='INFO',
+        help='Logging verbosity (default: INFO). --verbose is an alias for DEBUG.',
     )
     
     return parser.parse_args(argv)
@@ -134,6 +152,15 @@ def main(argv=None):
         2 = Skipped (output exists, not overwriting)
     """
     args = parse_args(argv)
+    configure_logging('DEBUG' if args.verbose else args.log_level)
+    pipeline_started = time.perf_counter()
+    logger.info(
+        'Processing started: base_dir=%s netcdf_output=%s create_mmd=%s compression_level=%s',
+        args.base_dir,
+        args.netcdf_output or '<derived>',
+        args.create_mmd,
+        args.compression_level,
+    )
     
     # ========== STEP 1: Build NetCDF ==========
     netcdf_path = args.netcdf_output
@@ -147,32 +174,37 @@ def main(argv=None):
         skip_netcdf = get_latest_netcdf() is not None and not args.overwrite
     
     if skip_netcdf:
-        if args.verbose:
-            msg = "NetCDF already exists" if path_exists(netcdf_path) else "NetCDF output found"
-            print(f"[SKIP] {msg}: {netcdf_path or 'netcdf_output/*.nc'}")
+        msg = "NetCDF already exists" if path_exists(netcdf_path) else "NetCDF output found"
+        logger.info('[SKIP] %s: %s', msg, netcdf_path or 'netcdf_output/*.nc')
         
         # If we're skipping, get the path of the existing NetCDF file
         if not netcdf_path:
             netcdf_path = get_latest_netcdf()
     else:
         if args.overwrite and (path_exists(netcdf_path) or get_latest_netcdf() is not None):
-            if args.verbose and path_exists(netcdf_path):
-                print(f"[OVERWRITE] Removing existing NetCDF: {netcdf_path}")
             if path_exists(netcdf_path):
+                logger.info('[OVERWRITE] Removing existing NetCDF: %s', netcdf_path)
                 Path(netcdf_path).unlink()
+
+        logger.info('[BUILD] Creating NetCDF from %s', args.base_dir)
         
-        if args.verbose:
-            print(f"[BUILD] Creating NetCDF from {args.base_dir}")
-        
-        build_args = ['--base-dir', args.base_dir]
+        build_args = [
+            '--base-dir', args.base_dir,
+            '--compression-level', str(args.compression_level),
+        ]
         if args.netcdf_output:
             build_args.extend(['--output', args.netcdf_output])
         
+        netcdf_started = time.perf_counter()
         try:
             netcdf_path = build_netcdf_main(build_args)
-            print(f"✓ NetCDF created: {netcdf_path}")
-        except Exception as e:
-            print(f"ERROR: Failed to create NetCDF: {e}", file=sys.stderr)
+            logger.info(
+                'NetCDF build complete: path=%s duration_seconds=%.3f',
+                netcdf_path,
+                time.perf_counter() - netcdf_started,
+            )
+        except Exception:
+            logger.exception('NetCDF build failed for input directory %s', args.base_dir)
             return 1
     
     # ========== STEP 2: Build MMD (optional) ==========
@@ -184,29 +216,31 @@ def main(argv=None):
         mmd_exists = path_exists(mmd_path)
         
         if mmd_exists and not args.overwrite:
-            if args.verbose:
-                print(f"[SKIP] MMD already exists: {mmd_path}")
+            logger.info('[SKIP] MMD already exists: %s', mmd_path)
         else:
             if args.overwrite and mmd_exists:
-                if args.verbose:
-                    print(f"[OVERWRITE] Removing existing MMD: {mmd_path}")
+                logger.info('[OVERWRITE] Removing existing MMD: %s', mmd_path)
                 Path(mmd_path).unlink()
+
+            logger.info('[BUILD] Creating MMD from %s', netcdf_path)
             
-            if args.verbose:
-                print(f"[BUILD] Creating MMD from {netcdf_path}")
-            
+            mmd_started = time.perf_counter()
             try:
                 mmd_path = run_create_mmd(
                     input_file=netcdf_path,
                     output_path=str(mmd_output_dir),
                     mmd_cfg=update_config.get('mmd_update', {}),
                 )
-                print(f"✓ MMD created: {mmd_path}")
-            except Exception as e:
-                print(f"ERROR: Failed to create MMD: {e}", file=sys.stderr)
+                logger.info(
+                    'MMD creation complete: path=%s duration_seconds=%.3f',
+                    mmd_path,
+                    time.perf_counter() - mmd_started,
+                )
+            except Exception:
+                logger.exception('MMD creation failed for NetCDF %s', netcdf_path)
                 return 1
     
-    print("\n✓ Processing complete")
+    logger.info('Processing complete: duration_seconds=%.3f', time.perf_counter() - pipeline_started)
     return 0
 
 

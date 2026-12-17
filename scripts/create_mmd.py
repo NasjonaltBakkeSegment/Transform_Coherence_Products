@@ -9,6 +9,8 @@ import sys
 import os
 import argparse
 import importlib
+import logging
+import time
 from pathlib import Path
 import yaml
 import xarray as xr
@@ -18,6 +20,10 @@ repo_root = Path(__file__).parent.parent
 sys.path.insert(0, str(repo_root))
 
 BASE_DIR = str(repo_root)  # Repository root
+sys.path.insert(0, BASE_DIR)
+from src.coherence_to_netcdf.logging_utils import configure_logging
+
+logger = logging.getLogger(__name__)
 
 
 def load_yaml(path):
@@ -37,6 +43,12 @@ def parse_args(argv=None):
         '--output-path',
         default='./mmd_output/',
         help='Output directory for generated MMD.',
+    )
+    parser.add_argument(
+        '--log-level',
+        choices=('DEBUG', 'INFO', 'WARNING', 'ERROR', 'CRITICAL'),
+        default='INFO',
+        help='Logging verbosity (default: INFO).',
     )
     return parser.parse_args(argv)
 
@@ -76,7 +88,15 @@ def process_coherence_product(input_file, output_path):
         input_file (str): Path to the input NetCDF file
         output_path (str): Path where MMD output should be written
     """
+    logger.info('Loading MMD conversion dependencies')
+    conversion_started = time.perf_counter()
     nc_to_mmd_main, vocab = load_mdharvest_dependencies()
+    logger.info(
+        'MMD conversion dependencies loaded: duration_seconds=%.3f',
+        time.perf_counter() - conversion_started,
+    )
+    logger.info('Converting NetCDF to MMD: input=%s output_dir=%s', input_file, output_path)
+    conversion_started = time.perf_counter()
     nc_to_mmd_main(
         input_file=input_file,
         output_path=output_path,
@@ -84,6 +104,10 @@ def process_coherence_product(input_file, output_path):
         parse_services=False,
         parse_wmslayers=False,
         print_file=True
+    )
+    logger.info(
+        'NetCDF-to-MMD conversion complete: duration_seconds=%.3f',
+        time.perf_counter() - conversion_started,
     )
 
 
@@ -154,6 +178,8 @@ def update_mmd_metadata(mmd_file_path, data_file_path, mmd_cfg):
         data_file_path (str): Path to the source NetCDF file.
         mmd_cfg (dict): MMD update configuration loaded from YAML.
     """
+    update_started = time.perf_counter()
+    logger.info('Updating MMD metadata: mmd=%s netcdf=%s', mmd_file_path, data_file_path)
     updater = MMDUpdater(mmd_file_path)
     sentinel_cfg = mmd_cfg.get('sentinel1', {})
     data_center_cfg = mmd_cfg.get('data_center', {})
@@ -186,7 +212,11 @@ def update_mmd_metadata(mmd_file_path, data_file_path, mmd_cfg):
         .ensure_sios_collection_if_north_above(threshold=sios_cfg.get('north_threshold', 70.0))
         .save()
     )
-    print(f'Updated MMD file: {mmd_file_path}')
+    logger.info(
+        'MMD metadata update complete: path=%s duration_seconds=%.3f',
+        mmd_file_path,
+        time.perf_counter() - update_started,
+    )
 
 
 def run_create_mmd(input_file, output_path, mmd_cfg):
@@ -204,6 +234,7 @@ def run_create_mmd(input_file, output_path, mmd_cfg):
     Returns:
         str: Path to the generated MMD XML file
     """
+    mmd_started = time.perf_counter()
     process_coherence_product(input_file, output_path)
     
     # Find the generated MMD file (mdharvest creates it with same basename + .xml)
@@ -212,12 +243,17 @@ def run_create_mmd(input_file, output_path, mmd_cfg):
     
     update_mmd_metadata(mmd_file_path, input_file, mmd_cfg)
     
-    print(f'Final MMD path: {mmd_file_path}')
+    logger.info(
+        'MMD product complete: path=%s duration_seconds=%.3f',
+        mmd_file_path,
+        time.perf_counter() - mmd_started,
+    )
     return mmd_file_path
 
 
 def main(argv=None):
     args = parse_args(argv)
+    configure_logging(args.log_level)
     
     run_create_mmd(
         input_file=args.input_file,
