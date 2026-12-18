@@ -15,30 +15,40 @@ from src.coherence_to_netcdf.crs import build_cf_crs_attrs_from_rasterio, make_u
 
 logger = logging.getLogger(__name__)
 
+def _parse_coherence_tif_name(tif_path: str):
+    """Parse tile, track, and acquisition dates from the coherence GeoTIFF name."""
+    stem = Path(tif_path).stem
+    match = re.fullmatch(
+        r"(?P<tile>[A-Za-z0-9]+)_(?P<track>\d+)_(?P<start>\d{8})_"
+        r"(?P<end>\d{8})(?:_d\d+)?_VV_coherence",
+        stem,
+    )
+    if match is None:
+        raise ValueError(
+            f"Could not derive product name from coherence GeoTIFF filename: {Path(tif_path).name}"
+        )
+    return match
+
+
+def derive_product_stem_from_tif(tif_path: str) -> str:
+    """Build the standardized product stem from a VV coherence GeoTIFF name."""
+    match = _parse_coherence_tif_name(tif_path)
+
+    return (
+        f"S1_{match['tile']}_T{match['track']}_{match['start']}-"
+        f"{match['end']}_coherence_backscatter"
+    )
+
+
+def derive_product_date_path_from_tif(tif_path: str) -> str:
+    """Build a YYYY/MM/DD output subpath from the second acquisition date."""
+    end_date = _parse_coherence_tif_name(tif_path)["end"]
+    return f"{end_date[:4]}/{end_date[4:6]}/{end_date[6:8]}"
+
+
 def derive_title_from_tif(tif_path: str) -> str:
-    """
-    Derive a human-readable title from a GeoTIFF filename.
-    Example filename: W01N67_081_20250814_20250820_VV_coherence.tif
-    -> "W01N67 081 20250814–20250820 VV coherence"
-    """
-    p = Path(tif_path)
-    stem = p.stem  # filename without extension
-
-    parts = stem.split("_")
-    if len(parts) >= 5:
-        tile_id = parts[0]        # W01N67
-        track = parts[1]          # 081
-        date1 = parts[2]          # 20250814
-        date2 = parts[3]          # 20250820
-        prod  = parts[4]          # VV_coherence
-        prod = prod.replace("_", " ")
-
-        title = f"{tile_id} track {track} {date1}-{date2} coherence"
-    else:
-        # Fallback: just use the stem
-        title = stem
-
-    return title
+    """Derive a readable, product-specific title from a coherence GeoTIFF filename."""
+    return derive_product_stem_from_tif(tif_path).replace("_", " ")
 
 def generate_nbs_id(filename):
     '''
@@ -280,12 +290,11 @@ def build_dataset(base_dir: str, compression_level: int = 2) -> xr.Dataset:
 
     ref_tif = input_files["VV_coherence"]
 
-    # If title is not already set in YAML, derive it from one of the TIFFs
-    if "title" not in global_attrs:
-        derived_title = derive_title_from_tif(ref_tif)
-        if not derived_title:
-            raise ValueError("No title in global_attributes.yaml and could not derive title from TIFF.")
-        global_attrs["title"] = derived_title
+    # Product-specific titles take precedence over the generic project defaults.
+    global_attrs["title"] = derive_title_from_tif(ref_tif)
+    global_attrs["title_no"] = global_attrs["title"].replace(
+        "coherence backscatter", "koherens og tilbakespredning"
+    )
 
     metadata_started = time.perf_counter()
     global_attrs.update(extract_acquisition_products_from_tif(ref_tif))

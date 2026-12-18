@@ -20,7 +20,7 @@ Usage:
     
     # Custom output locations
     python process.py --base-dir <path> \
-                     --netcdf-output netcdf_output/custom.nc \
+                     --netcdf-output S1_COH/custom.nc \
                      --mmd-output mmd_output/custom.xml \
                      --create-mmd
 
@@ -42,6 +42,11 @@ sys.path.insert(0, str(repo_root))
 
 from scripts.build_netcdf import main as build_netcdf_main
 from scripts.create_mmd import run_create_mmd, update_config
+from src.coherence_to_netcdf.dataset import (
+    derive_product_date_path_from_tif,
+    derive_product_stem_from_tif,
+    discover_tif_files,
+)
 from src.coherence_to_netcdf.logging_utils import configure_logging
 
 logger = logging.getLogger(__name__)
@@ -74,13 +79,13 @@ Examples:
     parser.add_argument(
         '--netcdf-output',
         default=None,
-        help='NetCDF output path. Defaults to netcdf_output/<derived_name>.nc',
+        help='NetCDF output path. Defaults to S1_COH/YYYY/MM/DD/<derived_name>.nc',
     )
     
     parser.add_argument(
         '--mmd-output',
         default=None,
-        help='MMD output path. Defaults to mmd_output/<derived_name>.xml',
+        help='MMD output path. Defaults beside the NetCDF as <derived_name>.xml',
     )
 
     parser.add_argument(
@@ -123,23 +128,11 @@ def path_exists(path_str):
     return Path(path_str).exists() if path_str else False
 
 
-def get_latest_netcdf():
-    """Get the most recently modified NetCDF file in netcdf_output directory."""
-    output_dir = Path('netcdf_output')
-    if output_dir.exists():
-        files = list(output_dir.glob('*.nc'))
-        if files:
-            return str(max(files, key=lambda p: p.stat().st_mtime))
-    return None
-
-
 def derive_mmd_path_from_netcdf(netcdf_path):
-    """Derive MMD path from NetCDF path (same basename, .xml extension)."""
+    """Derive an adjacent MMD path from a NetCDF path."""
     if netcdf_path is None:
-        return 'mmd_output/output.xml'
-    
-    stem = Path(netcdf_path).stem
-    return f"mmd_output/{stem}.xml"
+        return 'output.xml'
+    return str(Path(netcdf_path).with_suffix('.xml'))
 
 
 def main(argv=None):
@@ -163,28 +156,24 @@ def main(argv=None):
     )
     
     # ========== STEP 1: Build NetCDF ==========
-    netcdf_path = args.netcdf_output
+    coherence_tif = discover_tif_files(args.base_dir)['VV_coherence']
+    derived_stem = derive_product_stem_from_tif(coherence_tif)
+    product_date_path = derive_product_date_path_from_tif(coherence_tif)
+    netcdf_path = args.netcdf_output or str(
+        Path('S1_COH') / product_date_path / f'{derived_stem}.nc'
+    )
     
     # Determine if NetCDF should be skipped
-    if netcdf_path:
-        # Explicit output path provided - check if it exists
-        skip_netcdf = path_exists(netcdf_path) and not args.overwrite
-    else:
-        # Using derived name - check if any NetCDF exists in output directory
-        skip_netcdf = get_latest_netcdf() is not None and not args.overwrite
+    skip_netcdf = path_exists(netcdf_path) and not args.overwrite
     
     if skip_netcdf:
-        msg = "NetCDF already exists" if path_exists(netcdf_path) else "NetCDF output found"
-        logger.info('[SKIP] %s: %s', msg, netcdf_path or 'netcdf_output/*.nc')
-        
-        # If we're skipping, get the path of the existing NetCDF file
-        if not netcdf_path:
-            netcdf_path = get_latest_netcdf()
+        logger.info('[SKIP] NetCDF already exists: %s', netcdf_path)
     else:
-        if args.overwrite and (path_exists(netcdf_path) or get_latest_netcdf() is not None):
-            if path_exists(netcdf_path):
-                logger.info('[OVERWRITE] Removing existing NetCDF: %s', netcdf_path)
-                Path(netcdf_path).unlink()
+        if args.overwrite and path_exists(netcdf_path):
+            logger.info('[OVERWRITE] Removing existing NetCDF: %s', netcdf_path)
+            Path(netcdf_path).unlink()
+
+        Path(netcdf_path).parent.mkdir(parents=True, exist_ok=True)
 
         logger.info('[BUILD] Creating NetCDF from %s', args.base_dir)
         
@@ -192,8 +181,7 @@ def main(argv=None):
             '--base-dir', args.base_dir,
             '--compression-level', str(args.compression_level),
         ]
-        if args.netcdf_output:
-            build_args.extend(['--output', args.netcdf_output])
+        build_args.extend(['--output', netcdf_path])
         
         netcdf_started = time.perf_counter()
         try:
@@ -209,10 +197,9 @@ def main(argv=None):
     
     # ========== STEP 2: Build MMD (optional) ==========
     if args.create_mmd:
-        mmd_output_dir = Path(args.mmd_output).parent if args.mmd_output else Path('mmd_output')
-        mmd_output_dir.mkdir(parents=True, exist_ok=True)
-        
         mmd_path = args.mmd_output or derive_mmd_path_from_netcdf(netcdf_path)
+        mmd_output_dir = Path(mmd_path).parent
+        mmd_output_dir.mkdir(parents=True, exist_ok=True)
         mmd_exists = path_exists(mmd_path)
         
         if mmd_exists and not args.overwrite:

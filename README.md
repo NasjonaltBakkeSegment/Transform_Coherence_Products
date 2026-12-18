@@ -42,8 +42,7 @@ transform_coherence_products/
 │   ├── create_mmd.py
 │   └── run_pipeline.py
 ├── coherence_products/              # Input data directory
-├── netcdf_output/                   # NetCDF output (auto-created)
-├── mmd_output/                      # MMD output (auto-created)
+├── S1_COH/                          # NetCDF and MMD output, organized by acquisition date
 ├── process.py                       # ⭐ MAIN PRODUCTION ENTRY POINT
 ├── requirements.txt
 └── README.md
@@ -87,7 +86,7 @@ mmd_update:
 python process.py --base-dir coherence_products/dsc/081/W01N67/20250820/
 ```
 
-- ✓ Creates `netcdf_output/<title>.nc` if it doesn't exist
+- ✓ Creates `S1_COH/YYYY/MM/DD/<product_name>.nc` if it doesn't exist
 - ✓ Skips if file already exists (use `--overwrite` to force)
 
 ### With MMD Creation
@@ -104,7 +103,7 @@ python process.py --base-dir <path> --create-mmd
 
 ```bash
 python process.py --base-dir <path> \
-                  --netcdf-output netcdf_output/custom.nc \
+                  --netcdf-output S1_COH/custom.nc \
                   --mmd-output mmd_output/custom.xml \
                   --create-mmd
 ```
@@ -124,10 +123,10 @@ Shows which steps are skipped vs. executed.
                            (default: coherence_products/dsc/081/W01N67/20250820/)
 
 --netcdf-output PATH       NetCDF output path
-                           (default: netcdf_output/<derived_name>.nc)
+                           (default: S1_COH/YYYY/MM/DD/<product_name>.nc)
 
 --mmd-output PATH          MMD output path
-                           (default: mmd_output/<derived_name>.xml)
+                           (default: next to the NetCDF as <derived_name>.xml)
 
 --create-mmd               Enable MMD creation (default: disabled)
 
@@ -195,3 +194,14 @@ This creates the MMD using `mdharvest` and then applies your project-specific up
 - External `mdharvest` location: `config/paths.yaml`
 - MMD update settings (license, project/data center, SIOS rule, Sentinel-1 instrument metadata): `config/mmd_update.yaml`
 - Sentinel-1 platforms in the MMD are derived from the NetCDF global attributes `earlier_acquisition_platform_name` and `later_acquisition_platform_name`.
+
+### Product-specific naming
+
+The output basename is derived from the VV coherence GeoTIFF filename. For example,
+`W01N68_081_20260915_20260921_d06_VV_coherence.tif` produces
+`S1_W01N68_T081_20260915-20260921_coherence_backscatter.nc`. The `d06` token is
+not included; tile, track, and acquisition dates identify the product. The same
+product-specific title is written to the NetCDF and carried into the MMD XML.
+NetCDF outputs are organized under `S1_COH/YYYY/MM/DD/` using the second
+date from the coherence GeoTIFF. MMD XML files are written alongside their
+NetCDFs by default; either output path can be overridden explicitly.

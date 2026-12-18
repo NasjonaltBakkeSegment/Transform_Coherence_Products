@@ -7,7 +7,7 @@ Usage:
                                     --mmd-output-path mmd_output/
     
     python scripts/run_pipeline.py --base-dir <path> \
-                                    --netcdf-output netcdf_output/custom.nc \
+                                    --netcdf-output S1_COH/custom.nc \
                                     --mmd-output-path mmd_output/
 """
 import argparse
@@ -40,8 +40,8 @@ def parse_args(argv=None):
     parser.add_argument(
         '--netcdf-output',
         default=None,
-        help='Optional output NetCDF path. If omitted, file is created in netcdf_output/ '
-             'with name derived from dataset title.',
+           help='Optional output NetCDF path. If omitted, file is created in '
+               'S1_COH/YYYY/MM/DD/ with a product-specific name.',
     )
     parser.add_argument(
         '--mmd-output-path',

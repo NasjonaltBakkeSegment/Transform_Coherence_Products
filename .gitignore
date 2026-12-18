@@ -9,6 +9,7 @@ transform_and_index.sh
 
 # Output directories
 netcdf_output/
+S1_COH/
 mmd_output/
 
 # IDE and system files

@@ -3,7 +3,7 @@
 Create and update MMD from coherence NetCDF.
 
 Usage:
-    python scripts/create_mmd.py --input-file netcdf_output/product.nc --output-path mmd_output/
+    python scripts/create_mmd.py --input-file S1_COH/2026/09/21/product.nc --output-path mmd_output/
 """
 import sys
 import os

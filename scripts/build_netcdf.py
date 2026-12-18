@@ -17,7 +17,11 @@ from pathlib import Path
 repo_root = Path(__file__).parent.parent
 sys.path.insert(0, str(repo_root))
 
-from src.coherence_to_netcdf.dataset import build_dataset
+from src.coherence_to_netcdf.dataset import (
+    build_dataset,
+    derive_product_date_path_from_tif,
+    discover_tif_files,
+)
 from src.coherence_to_netcdf.logging_utils import configure_logging
 
 logger = logging.getLogger(__name__)
@@ -45,7 +49,7 @@ def main(argv=None):
     )
     parser.add_argument(
         "--output-dir",
-        default="netcdf_output",
+        default="S1_COH",
         help="Directory for generated output files when --output is not given.",
     )
     parser.add_argument(
@@ -90,7 +94,9 @@ def main(argv=None):
         )
 
     if args.output is None:
-        output_dir = Path(args.output_dir)
+        coherence_tif = discover_tif_files(base_dir)["VV_coherence"]
+        date_path = derive_product_date_path_from_tif(coherence_tif)
+        output_dir = Path(args.output_dir) / date_path
         output_dir.mkdir(parents=True, exist_ok=True)
         stem = args.output_stem or sanitize_title_for_filename(title)
         output_path = str(output_dir / f"{stem}.nc")

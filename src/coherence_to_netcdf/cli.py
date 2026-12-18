@@ -1,15 +1,12 @@
 import argparse
-import re
-from src.coherence_to_netcdf.dataset import build_dataset
+from pathlib import Path
 
-def sanitize_title_for_filename(title: str) -> str:
-    # replace spaces with underscores and remove bad characters
-    print(title)
-    s = title.replace("–", "-").strip()
-    s = s.replace(" ", "_")
-    s = re.sub(r"[^A-Za-z0-9_.-]+", "", s)
-    print(s)
-    return s
+from src.coherence_to_netcdf.dataset import (
+    build_dataset,
+    derive_product_date_path_from_tif,
+    derive_product_stem_from_tif,
+    discover_tif_files,
+)
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Build NetCDF from SAR GeoTIFFs.")
@@ -21,7 +18,7 @@ def main(argv=None):
     parser.add_argument(
         "--output",
         default=None,
-        help="Output NetCDF file path. If not given, a name is derived from the dataset title.",
+        help="Output NetCDF file path. Defaults to S1_COH/YYYY/MM/DD/<product_name>.nc.",
     )
     parser.add_argument(
         "--compression-level",
@@ -45,8 +42,12 @@ def main(argv=None):
         )
 
     if args.output is None:
-        stem = sanitize_title_for_filename(title)
-        output_path = f"{stem}.nc"
+        coherence_tif = discover_tif_files(base_dir)["VV_coherence"]
+        date_path = derive_product_date_path_from_tif(coherence_tif)
+        stem = derive_product_stem_from_tif(coherence_tif)
+        output_dir = Path("S1_COH") / date_path
+        output_dir.mkdir(parents=True, exist_ok=True)
+        output_path = str(output_dir / f"{stem}.nc")
     else:
         output_path = args.output
 
