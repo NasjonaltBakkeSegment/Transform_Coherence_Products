@@ -75,6 +75,8 @@ def load_mdharvest_dependencies():
     importlib.import_module('vocab.ControlledVocabulary')
     importlib.import_module('vocab.CFGCMD')
     importlib.import_module('vocab.KEYWORDS')
+    # Recent mdharvest versions look up platform and instrument names in OSCAR.
+    importlib.import_module('vocab.OSCARvoc')
     vocab = importlib.import_module('vocab')
 
     return nc_to_mmd_main, vocab

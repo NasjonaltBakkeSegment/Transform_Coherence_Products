@@ -217,6 +217,24 @@ class MMDUpdater:
         existing_short_names = set()
         for platform_elem in existing_platforms:
             short_elem = platform_elem.find('mmd:short_name', self.NAMESPACE)
+            long_elem = platform_elem.find('mmd:long_name', self.NAMESPACE)
+            instruments = platform_elem.findall('mmd:instrument', self.NAMESPACE)
+            # mdharvest may split an instrument's parenthesized long name and
+            # attach it to an otherwise empty platform. The configured Sentinel-1
+            # platforms below replace this specific, uninformative placeholder.
+            if normalized and not (short_elem is not None and (short_elem.text or '').strip()) and not (
+                long_elem is not None and (long_elem.text or '').strip()
+            ) and len(instruments) == 1:
+                instrument = instruments[0]
+                inst_short = instrument.findtext('mmd:short_name', default='', namespaces=self.NAMESPACE).strip()
+                inst_long = instrument.findtext('mmd:long_name', default='', namespaces=self.NAMESPACE).strip()
+                platform_tags = {ET.QName(child).localname for child in platform_elem}
+                instrument_tags = {ET.QName(child).localname for child in instrument}
+                if (f'{inst_long} ({inst_short})' == instrument_long_name
+                        and platform_tags <= {'short_name', 'long_name', 'instrument'}
+                        and instrument_tags <= {'short_name', 'long_name'}):
+                    platform_elem.getparent().remove(platform_elem)
+                    continue
             if short_elem is not None and short_elem.text:
                 existing_short_names.add(short_elem.text.strip())
 
