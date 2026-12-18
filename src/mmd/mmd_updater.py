@@ -399,42 +399,6 @@ class MMDUpdater:
         checksum_elem.text = self._compute_md5(data_path)
         return self
 
-    def ensure_sios_collection_if_north_above(self, threshold: float = 70.0) -> 'MMDUpdater':
-        """Ensure SIOS collection is present directly after NBS when northern extent exceeds threshold."""
-        north_elem = self._find_element('//mmd:geographic_extent/mmd:rectangle/mmd:north')
-        if north_elem is None or north_elem.text is None:
-            return self
-
-        try:
-            north_value = float(north_elem.text.strip())
-        except ValueError:
-            return self
-
-        if north_value <= threshold:
-            return self
-
-        collections = [
-            c for c in self.root.findall('mmd:collection', self.NAMESPACE)
-            if c.text is not None
-        ]
-        nbs_elem = next((c for c in collections if c.text.strip() == 'NBS'), None)
-        sios_elem = next((c for c in collections if c.text.strip() == 'SIOS'), None)
-
-        if nbs_elem is None:
-            return self
-
-        root_children = list(self.root)
-        nbs_idx = root_children.index(nbs_elem)
-
-        if sios_elem is None:
-            sios_elem = ET.Element(self._ns_tag('collection'))
-            sios_elem.text = 'SIOS'
-        else:
-            self.root.remove(sios_elem)
-
-        self.root.insert(nbs_idx + 1, sios_elem)
-        return self
-
     def _compute_md5(self, file_path: Path) -> str:
         """Compute md5 checksum for a file path."""
         digest = hashlib.md5()

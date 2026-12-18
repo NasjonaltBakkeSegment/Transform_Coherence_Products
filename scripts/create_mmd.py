@@ -186,7 +186,6 @@ def update_mmd_metadata(mmd_file_path, data_file_path, mmd_cfg):
     sentinel_cfg = mmd_cfg.get('sentinel1', {})
     data_center_cfg = mmd_cfg.get('data_center', {})
     data_access_cfg = mmd_cfg.get('data_access', {})
-    sios_cfg = mmd_cfg.get('sios', {})
     platforms = derive_platforms_from_netcdf(data_file_path)
     related_datasets = derive_related_datasets_from_netcdf(data_file_path)
     parent_uuid = mmd_cfg.get('parent_uuid')
@@ -219,7 +218,6 @@ def update_mmd_metadata(mmd_file_path, data_file_path, mmd_cfg):
             collection=data_access_cfg.get('collection', 'NBS'),
         )
         .update_storage_information_from_file(data_file_path)
-        .ensure_sios_collection_if_north_above(threshold=sios_cfg.get('north_threshold', 70.0))
         .save()
     )
     logger.info(

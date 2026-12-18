@@ -74,9 +74,6 @@ mmd_update:
     instrument_short_name: SAR-C
     instrument_long_name: Synthetic Aperture Radar (C-band)
     instrument_resource: https://www.wmo-sat.info/oscar/instruments/view/sar_c_sentinel_1
-  sios:
-    enabled: true
-    north_threshold: 70.0
 ```
 
 **Note:** Sentinel-1 platform metadata is derived from the NetCDF global attributes populated during the GeoTIFF conversion step.
@@ -195,7 +192,7 @@ This creates the MMD using `mdharvest` and then applies your project-specific up
 ### Notes on configuration
 
 - External `mdharvest` location: `config/paths.yaml`
-- MMD update settings (license, project/data center, SIOS rule, Sentinel-1 instrument metadata): `config/mmd_update.yaml`
+- MMD update settings (license, project/data center, Sentinel-1 instrument metadata): `config/mmd_update.yaml`
 - Sentinel-1 platforms in the MMD are derived from the NetCDF global attributes `earlier_acquisition_platform_name` and `later_acquisition_platform_name`.
 
 ### Product-specific naming

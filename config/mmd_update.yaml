@@ -18,6 +18,3 @@ mmd_update:
     instrument_long_name: Synthetic Aperture Radar (C-band)
     instrument_resource: https://www.wmo-sat.info/oscar/instruments/view/sar_c_sentinel_1
 
-  sios:
-    enabled: true
-    north_threshold: 70.0

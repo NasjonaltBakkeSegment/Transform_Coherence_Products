@@ -67,8 +67,6 @@ def update_global_attributes(global_attributes, lat, lon):
     t0 = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     global_attributes.update({
-        'date_metadata_modified': t0,
-        'date_metadata_modified_type': 'Created',
         'date_created': t0,
         'history': f'{t0}: Converted from SAFE to NetCDF by NBS team.',
         'geospatial_lat_min': float(lat.min()),
@@ -76,9 +74,6 @@ def update_global_attributes(global_attributes, lat, lon):
         'geospatial_lon_min': float(lon.min()),
         'geospatial_lon_max': float(lon.max()),
     })
-
-    if global_attributes['geospatial_lat_max'] > 70:
-        global_attributes['collection'] += ',SIOS'
 
     global_attributes['id'] = generate_nbs_id(global_attributes['title'])
 
