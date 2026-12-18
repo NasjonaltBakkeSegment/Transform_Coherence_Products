@@ -20,8 +20,8 @@ Usage:
     
     # Custom output locations
     python process.py --base-dir <path> \
-                     --netcdf-output S1_COH/custom.nc \
-                     --mmd-output mmd_output/custom.xml \
+                     --netcdf-output S1_COH/YYYY/MM/DD/custom.nc \
+                     --mmd-output S1_COH/YYYY/MM/DD/custom.xml \
                      --create-mmd
 
 Exit codes:

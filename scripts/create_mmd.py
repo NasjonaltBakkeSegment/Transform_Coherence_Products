@@ -185,6 +185,7 @@ def update_mmd_metadata(mmd_file_path, data_file_path, mmd_cfg):
     updater = MMDUpdater(mmd_file_path)
     sentinel_cfg = mmd_cfg.get('sentinel1', {})
     data_center_cfg = mmd_cfg.get('data_center', {})
+    data_access_cfg = mmd_cfg.get('data_access', {})
     sios_cfg = mmd_cfg.get('sios', {})
     platforms = derive_platforms_from_netcdf(data_file_path)
     related_datasets = derive_related_datasets_from_netcdf(data_file_path)
@@ -210,6 +211,13 @@ def update_mmd_metadata(mmd_file_path, data_file_path, mmd_cfg):
         )
         .add_related_datasets_is_derived_from(related_datasets)
         .add_related_datasets_parent([parent_uuid] if parent_uuid else [])
+        .upsert_thredds_data_access(
+            data_file_path,
+            thredds_base_url=data_access_cfg.get(
+                'thredds_base_url', 'https://nbstds.met.no/thredds'
+            ),
+            collection=data_access_cfg.get('collection', 'NBS'),
+        )
         .update_storage_information_from_file(data_file_path)
         .ensure_sios_collection_if_north_above(threshold=sios_cfg.get('north_threshold', 70.0))
         .save()

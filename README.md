@@ -66,6 +66,9 @@ mmd_update:
     short_name: METNO
     long_name: Norwegian Meteorological Institute
     data_center_url: https://met.no
+  data_access:
+    thredds_base_url: https://nbstds.met.no/thredds
+    collection: NBS
   sentinel1:
     product_type: SAR-IW-L2-OCN
     instrument_short_name: SAR-C
@@ -103,8 +106,8 @@ python process.py --base-dir <path> --create-mmd
 
 ```bash
 python process.py --base-dir <path> \
-                  --netcdf-output S1_COH/custom.nc \
-                  --mmd-output mmd_output/custom.xml \
+                  --netcdf-output S1_COH/YYYY/MM/DD/custom.nc \
+                  --mmd-output S1_COH/YYYY/MM/DD/custom.xml \
                   --create-mmd
 ```
 
@@ -205,3 +208,8 @@ product-specific title is written to the NetCDF and carried into the MMD XML.
 NetCDF outputs are organized under `S1_COH/YYYY/MM/DD/` using the second
 date from the coherence GeoTIFF. MMD XML files are written alongside their
 NetCDFs by default; either output path can be overridden explicitly.
+Each MMD includes OPeNDAP and HTTP `data_access` resources built from the
+NetCDF's relative product path under its `YYYY/MM/DD` hierarchy and the THREDDS
+settings in `config/mmd_update.yaml`. If overriding output paths while creating
+an MMD, keep the NetCDF path in a `YYYY/MM/DD` hierarchy so the remote URL path
+can be derived from it.

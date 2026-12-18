@@ -10,6 +10,7 @@ Author: Transform Coherence Products
 import lxml.etree as ET
 from pathlib import Path
 from typing import Optional, Callable, Iterable
+from datetime import date
 import hashlib
 
 
@@ -194,6 +195,71 @@ class MMDUpdater:
         short_elem.text = short_name
         long_elem.text = long_name
         url_elem.text = url
+        return self
+
+    def upsert_thredds_data_access(
+        self,
+        data_file_path: str,
+        thredds_base_url: str,
+        collection: str = 'NBS',
+    ) -> 'MMDUpdater':
+        """Add OPeNDAP and HTTP links using the file's YYYY/MM/DD hierarchy."""
+        path = Path(data_file_path)
+        parts = path.parts
+        relative_start = None
+        for index in range(len(parts) - 3):
+            year, month, day = parts[index:index + 3]
+            if not (year.isdigit() and len(year) == 4
+                    and month.isdigit() and len(month) == 2
+                    and day.isdigit() and len(day) == 2):
+                continue
+            try:
+                date(int(year), int(month), int(day))
+            except ValueError:
+                continue
+            if index == 0:
+                raise ValueError(
+                    f"Cannot infer the THREDDS product root from dated file path: {path}"
+                )
+            relative_start = index - 1
+            break
+
+        if relative_start is None:
+            raise ValueError(
+                f"Expected a YYYY/MM/DD directory in NetCDF path for THREDDS URLs: {path}"
+            )
+
+        product_path = '/'.join(parts[relative_start:])
+        access_records = (
+            (
+                'OPeNDAP',
+                'Open-source Project for a Network Data Access Protocol',
+                f"{thredds_base_url.rstrip('/')}/dodsC/{collection.strip('/')}/{product_path}",
+            ),
+            (
+                'HTTP',
+                'Direct access to the full data file. May require authentication, '
+                'but should point directly to the data file or a catalogue containing the data.',
+                f"{thredds_base_url.rstrip('/')}/fileServer/{collection.strip('/')}/{product_path}",
+            ),
+        )
+
+        for existing in self._find_all_elements('//mmd:data_access'):
+            self.root.remove(existing)
+
+        access_index = len(self.root)
+        storage = self._find_element('//mmd:storage_information')
+        if storage is not None:
+            access_index = self.root.index(storage)
+
+        for access_type, description, resource in access_records:
+            access = ET.Element(self._ns_tag('data_access'))
+            ET.SubElement(access, self._ns_tag('type')).text = access_type
+            ET.SubElement(access, self._ns_tag('description')).text = description
+            ET.SubElement(access, self._ns_tag('resource')).text = resource
+            self.root.insert(access_index, access)
+            access_index += 1
+
         return self
 
     def add_sentinel1_platforms(

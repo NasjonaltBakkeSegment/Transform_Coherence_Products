@@ -7,7 +7,7 @@ Usage:
                                     --mmd-output-path mmd_output/
     
     python scripts/run_pipeline.py --base-dir <path> \
-                                    --netcdf-output S1_COH/custom.nc \
+                                    --netcdf-output S1_COH/YYYY/MM/DD/custom.nc \
                                     --mmd-output-path mmd_output/
 """
 import argparse
